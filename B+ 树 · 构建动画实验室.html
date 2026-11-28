@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B+ 树 · 构建动画实验室</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#071310;
+  --bg2:#0a1a16;
+  --surface:#0e211c;
+  --surface2:#122a23;
+  --overlay:#16332b;
+  --line:rgba(52,211,153,.16);
+  --line-strong:rgba(52,211,153,.34);
+  --emerald:#10b981;
+  --emerald-hi:#34d399;
+  --teal:#2dd4bf;
+  --cyan:#22d3ee;
+  --amber:#f59e0b;
+  --rose:#f43f5e;
+  --violet:#a78bfa;
+  --ink:#e7f5ef;
+  --ink-dim:#8fb3a6;
+  --ink-faint:#5d7f73;
+  --mono:'Cascadia Code','JetBrains Mono',Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scrollbar-color:var(--emerald) var(--bg2)}
+body{
+  margin:0;min-height:100vh;color:var(--ink);
+  font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+  background:var(--bg);overflow-x:hidden;
+}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--bg2);border-radius:8px}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--emerald),#0d7a5f);border-radius:8px;border:2px solid var(--bg2)}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,var(--emerald-hi),var(--emerald))}
+::-webkit-scrollbar-corner{background:var(--bg2)}
+
+/* ---------- 背景层 ---------- */
+.bg-layer{position:fixed;inset:0;z-index:-2;background:
+  radial-gradient(900px 520px at 12% -8%,rgba(16,185,129,.16),transparent 60%),
+  radial-gradient(800px 500px at 92% 4%,rgba(34,211,238,.10),transparent 60%),
+  radial-gradient(700px 600px at 50% 110%,rgba(167,139,250,.08),transparent 60%),
+  linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%);}
+.bg-aurora{position:fixed;z-index:-1;border-radius:50%;filter:blur(90px);opacity:.5;pointer-events:none}
+.bg-aurora.a{width:520px;height:520px;left:-160px;top:-120px;background:radial-gradient(circle,rgba(16,185,129,.22),transparent 70%);animation:drift 26s ease-in-out infinite alternate}
+.bg-aurora.b{width:460px;height:460px;right:-140px;top:22%;background:radial-gradient(circle,rgba(34,211,238,.14),transparent 70%);animation:drift 32s ease-in-out infinite alternate-reverse}
+@keyframes drift{from{transform:translate(0,0) scale(1)}to{transform:translate(70px,50px) scale(1.15)}}
+.bg-grain{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.05;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");}
+
+/* ---------- 顶栏 ---------- */
+header{
+  position:sticky;top:0;z-index:50;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:12px 22px;
+  background:rgba(9,20,17,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line);
+}
+.logo{display:flex;align-items:center;gap:11px}
+.logo svg{filter:drop-shadow(0 0 8px rgba(52,211,153,.55))}
+.logo h1{font-size:17px;margin:0;letter-spacing:.5px;font-weight:700}
+.logo h1 em{font-style:normal;background:linear-gradient(90deg,var(--emerald-hi),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo small{display:block;font-size:11px;color:var(--ink-faint);letter-spacing:2px;font-weight:400}
+.stats{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.stat{display:flex;align-items:baseline;gap:6px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(16,185,129,.06);font-size:12px;color:var(--ink-dim)}
+.stat b{font-family:var(--mono);font-size:14px;color:var(--emerald-hi)}
+.stat.cy b{color:var(--cyan)} .stat.am b{color:var(--amber)} .stat.vi b{color:var(--violet)}
+
+/* ---------- 布局 ---------- */
+main{max-width:1240px;margin:0 auto;padding:20px 18px 46px;display:flex;flex-direction:column;gap:14px}
+.card{
+  background:linear-gradient(180deg,var(--surface),var(--bg2));
+  border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 10px 34px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.03);
+  animation:rise .6s cubic-bezier(.2,.8,.25,1) both;
+}
+.card:nth-of-type(2){animation-delay:.07s}
+.card:nth-of-type(3){animation-delay:.14s}
+.card:nth-of-type(4){animation-delay:.21s}
+.card:nth-of-type(5){animation-delay:.28s}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+
+/* ---------- 控制面板 ---------- */
+.panel{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;padding:14px 18px}
+.group{display:flex;gap:9px;align-items:center;flex-wrap:wrap;padding-right:20px;border-right:1px solid var(--line)}
+.group:last-child{border-right:none;padding-right:0}
+.group>label{font-size:13px;color:var(--ink-dim);white-space:nowrap}
+input[type=number],input[type=text]{
+  padding:8px 10px;font-size:14px;font-family:var(--mono);color:var(--ink);
+  background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;outline:none;
+  transition:border-color .2s,box-shadow .2s;
+}
+input[type=number]{width:66px}
+input[type=text]{width:216px;font-family:inherit}
+input:focus{border-color:var(--emerald-hi);box-shadow:0 0 0 3px rgba(52,211,153,.15)}
+input::placeholder{color:var(--ink-faint)}
+select{
+  padding:8px 32px 8px 12px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;
+  background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2334d399' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 11px center;
+  border:1px solid var(--line-strong);border-radius:8px;outline:none;
+  -webkit-appearance:none;appearance:none;transition:border-color .2s,box-shadow .2s;
+}
+select:hover{border-color:var(--emerald-hi)}
+select:focus{border-color:var(--emerald-hi);box-shadow:0 0 0 3px rgba(52,211,153,.15)}
+select:disabled{opacity:.5;cursor:not-allowed}
+select option{background:var(--surface2);color:var(--ink)}
+.stepper{display:flex;align-items:center;gap:0}
+.stepper input{border-radius:0;border-left:none;border-right:none;text-align:center;width:52px}
+.stepper button{
+  width:30px;height:35px;padding:0;border-radius:0;font-size:16px;line-height:1;
+  background:var(--overlay);color:var(--emerald-hi);border:1px solid var(--line-strong);
+}
+.stepper button:first-child{border-radius:8px 0 0 8px}
+.stepper button:last-child{border-radius:0 8px 8px 0}
+.stepper button:hover{background:#1b4237;filter:none}
+
+button{
+  padding:8px 16px;font-size:14px;font-weight:600;border:none;border-radius:8px;cursor:pointer;
+  color:#fff;transition:transform .15s,box-shadow .2s,filter .2s;letter-spacing:.3px;
+}
+button:hover:not(:disabled){filter:brightness(1.12);transform:translateY(-1px)}
+button:active:not(:disabled){transform:translateY(0) scale(.97)}
+button:disabled{background:#233b33!important;color:#5d7f73;cursor:not-allowed;box-shadow:none!important}
+.btn-play{background:linear-gradient(135deg,#0ea5a0,var(--emerald));box-shadow:0 4px 16px rgba(16,185,129,.3)}
+.btn-rand{background:linear-gradient(135deg,#7c3aed,#a855f7);box-shadow:0 4px 16px rgba(168,85,247,.28)}
+.btn-search{background:linear-gradient(135deg,#0891b2,var(--cyan));color:#04211f;box-shadow:0 4px 16px rgba(34,211,238,.25)}
+.btn-insert{background:linear-gradient(135deg,#059669,var(--emerald-hi));color:#04211f;box-shadow:0 4px 16px rgba(52,211,153,.25)}
+.btn-delete{background:linear-gradient(135deg,#be123c,var(--rose));box-shadow:0 4px 16px rgba(244,63,94,.25)}
+
+/* ---------- 画布 ---------- */
+.canvas-card{padding:0;overflow:hidden}
+.canvas-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 18px;border-bottom:1px solid var(--line);background:rgba(16,185,129,.04)}
+.canvas-head .seq-title{font-size:13px;font-weight:600;color:var(--teal);font-family:var(--mono)}
+.legend{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink-dim);padding:3px 9px;border-radius:999px;border:1px solid var(--line)}
+.chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
+#canvasWrap{overflow:auto;min-height:400px;max-height:560px;padding:22px 18px;display:flex}
+#treeCanvas{margin:auto;flex:none}
+
+.node rect{fill:#122a23;stroke:#3f6f5f;stroke-width:1.6px;transition:fill .25s,stroke .25s}
+.node text{fill:var(--ink);font-size:13.5px;font-family:var(--mono);font-weight:700;text-anchor:middle;dominant-baseline:middle}
+.node .sep{stroke:rgba(143,179,166,.28);stroke-width:1px}
+.node.internal rect{fill:#0e2430;stroke:#2b6478}
+.node.internal text{fill:#a5e8f5}
+.node.leaf rect{fill:#0f2b22;stroke:#1f8a6b}
+.node.leaf text{fill:#b9f2dd}
+.node .empty-mark{fill:var(--ink-faint);font-size:15px}
+.node.highlight rect{fill:#3a2c10!important;stroke:var(--amber)!important;stroke-width:2.4px;filter:drop-shadow(0 0 7px rgba(245,158,11,.5))}
+.node.highlight text{fill:#fde8b8}
+.node.found rect{fill:#0d3a2a!important;stroke:var(--emerald-hi)!important;stroke-width:2.8px;filter:drop-shadow(0 0 9px rgba(52,211,153,.6))}
+.node.found text{fill:#d9fbe9}
+.node.overflow rect{fill:#3d1220!important;stroke:var(--rose)!important;stroke-width:2.8px;filter:drop-shadow(0 0 9px rgba(244,63,94,.6))}
+.node.overflow text{fill:#ffd7de}
+.node.borrow rect{fill:#291b45!important;stroke:var(--violet)!important;stroke-width:2.4px;filter:drop-shadow(0 0 8px rgba(167,139,250,.55))}
+.node.borrow text{fill:#e6dcff}
+.node.enter{animation:nodeIn .35s ease both}
+@keyframes nodeIn{from{opacity:0}to{opacity:1}}
+
+.link{stroke:#3f6f5f;stroke-width:1.8px;fill:none;transition:stroke .25s}
+.link.highlight{stroke:var(--amber);stroke-width:2.6px;filter:drop-shadow(0 0 4px rgba(245,158,11,.5))}
+.link.highlight-path{stroke:var(--rose);stroke-width:3px;stroke-dasharray:6,5;animation:dash .8s linear infinite}
+.leaf-link{stroke:var(--teal);stroke-width:1.6px;stroke-dasharray:5,4;fill:none;opacity:.75}
+@keyframes dash{to{stroke-dashoffset:-11}}
+
+/* ---------- 播放器 ---------- */
+.player{padding:14px 18px 16px;display:flex;flex-direction:column;gap:12px}
+.player-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.transport{display:flex;gap:8px;align-items:center}
+.tbtn{
+  background:var(--overlay);border:1px solid var(--line-strong);color:var(--ink);
+  padding:8px 13px;font-size:13px;border-radius:9px;
+}
+.tbtn:hover:not(:disabled){background:#1b4237;box-shadow:0 0 12px rgba(52,211,153,.18)}
+.tbtn.main{
+  background:linear-gradient(135deg,#0ea5a0,var(--emerald));border:none;color:#fff;
+  padding:9px 22px;font-size:14px;min-width:104px;box-shadow:0 4px 18px rgba(16,185,129,.35);
+}
+.step-counter{font-family:var(--mono);font-size:13px;color:var(--ink-dim);white-space:nowrap}
+.step-counter b{color:var(--emerald-hi);font-size:15px}
+
+.scrubber-zone{flex:1 1 260px;min-width:220px;display:flex;flex-direction:column;gap:6px}
+.scrubber{position:relative;height:26px;border-radius:7px;overflow:visible}
+.filmstrip{position:absolute;inset:4px 0;border-radius:6px;overflow:hidden;display:flex;background:var(--bg);border:1px solid var(--line)}
+.filmstrip span{flex:1 1 0;min-width:1px;opacity:.28;transition:opacity .15s}
+.filmstrip span.on{opacity:1}
+.scrub-thumb{
+  position:absolute;top:-2px;bottom:-2px;width:3px;border-radius:2px;left:calc(var(--p,0)*100%);
+  transform:translateX(-50%);background:var(--emerald-hi);
+  box-shadow:0 0 10px rgba(52,211,153,.9);pointer-events:none;
+}
+.scrub-thumb::before{
+  content:'';position:absolute;top:-5px;left:50%;transform:translateX(-50%);
+  width:11px;height:11px;border-radius:50%;background:var(--emerald-hi);
+  border:2px solid #06231a;box-shadow:0 0 8px rgba(52,211,153,.8);
+}
+.scrubber input[type=range]{
+  position:absolute;inset:-6px 0;width:100%;height:calc(100% + 12px);margin:0;
+  opacity:0;cursor:pointer;-webkit-appearance:none;appearance:none;
+}
+.speed-zone{display:flex;align-items:center;gap:9px;white-space:nowrap}
+.speed-zone label{font-size:12px;color:var(--ink-dim)}
+.speed-zone output{font-family:var(--mono);font-size:12.5px;color:var(--amber);min-width:52px;text-align:right}
+input[type=range].speed{
+  -webkit-appearance:none;appearance:none;width:130px;height:6px;border-radius:4px;outline:none;cursor:pointer;
+  background:linear-gradient(90deg,var(--amber) calc(var(--sp,.35)*100%),#233b33 calc(var(--sp,.35)*100%));
+}
+input[type=range].speed::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+  background:var(--amber);border:2px solid #241a05;box-shadow:0 0 8px rgba(245,158,11,.7);
+}
+input[type=range].speed::-moz-range-thumb{
+  width:13px;height:13px;border-radius:50%;background:var(--amber);border:2px solid #241a05;
+}
+.step-msg{
+  font-size:13.5px;color:var(--ink);line-height:1.55;min-height:22px;
+  padding:8px 12px;border-radius:8px;background:rgba(16,185,129,.06);border:1px solid var(--line);
+}
+.step-msg b{color:var(--emerald-hi)}
+.step-msg .w{color:var(--rose);font-weight:700}
+.step-msg .a{color:var(--amber);font-weight:700}
+.step-msg .v{color:var(--violet);font-weight:700}
+.kbd-hint{font-size:11px;color:var(--ink-faint)}
+.kbd-hint kbd{font-family:var(--mono);background:var(--overlay);border:1px solid var(--line-strong);border-radius:4px;padding:1px 5px;font-size:10.5px}
+
+/* ---------- 日志 ---------- */
+.log-card{padding:0;overflow:hidden}
+.log-head{padding:10px 18px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-dim);letter-spacing:1px;display:flex;align-items:center;gap:8px}
+.log-head::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--emerald-hi);box-shadow:0 0 8px rgba(52,211,153,.9);animation:pulse 2s ease infinite}
+@keyframes pulse{50%{opacity:.4}}
+#log{padding:12px 18px;max-height:190px;overflow-y:auto;font-size:13px;line-height:1.75;font-family:var(--mono)}
+#log .ln{padding:1px 0;border-bottom:1px dashed rgba(52,211,153,.07);color:var(--ink-dim)}
+#log .ln:last-child{color:var(--ink);border-bottom:none}
+#log .ln b{color:var(--emerald-hi)}
+#log .ln .log-warn{color:var(--rose);font-weight:700}
+#log .ln .log-action{color:var(--cyan);font-weight:700}
+#log .ln .log-violet{color:var(--violet);font-weight:700}
+
+@media (max-width:760px){
+  header{padding:10px 14px}
+  .stats{margin-left:0;width:100%}
+  main{padding:14px 10px 40px}
+  .group{border-right:none;padding-right:0}
+  input[type=text]{width:100%;flex:1}
+  .player-row{gap:10px}
+  .transport{width:100%;justify-content:space-between}
+  .tbtn{padding:8px 10px;font-size:12px}
+  .tbtn.main{min-width:88px;padding:9px 14px}
+  .scrubber-zone{flex-basis:100%}
+  .legend{margin-left:0}
+  #canvasWrap{min-height:300px;max-height:420px}
+}
+</style>
+</head>
+<body>
+<div class="bg-layer"></div>
+<div class="bg-aurora a"></div>
+<div class="bg-aurora b"></div>
+<div class="bg-grain"></div>
+
+<header>
+  <div class="logo">
+    <svg width="34" height="34" viewBox="0 0 34 34" fill="none">
+      <rect x="12" y="2" width="10" height="7" rx="2" fill="#0e2430" stroke="#22d3ee" stroke-width="1.5"/>
+      <rect x="2" y="22" width="12" height="7" rx="2" fill="#0f2b22" stroke="#34d399" stroke-width="1.5"/>
+      <rect x="20" y="22" width="12" height="7" rx="2" fill="#0f2b22" stroke="#34d399" stroke-width="1.5"/>
+      <path d="M15 9 L8 22 M19 9 L26 22" stroke="#3f6f5f" stroke-width="1.5"/>
+      <path d="M14 25.5 H20" stroke="#2dd4bf" stroke-width="1.5" stroke-dasharray="3,2"/>
+    </svg>
+    <h1><em>B+ 树</em> · 构建动画实验室<small>B-PLUS TREE STEP PLAYER</small></h1>
+  </div>
+  <div class="stats">
+    <span class="stat">阶数 <b id="stOrder">3</b></span>
+    <span class="stat cy">键数 <b id="stKeys">0</b></span>
+    <span class="stat am">树高 <b id="stDepth">1</b></span>
+    <span class="stat vi">节点 <b id="stNodes">1</b></span>
+    <span class="stat">重复 <b id="stDup">禁</b></span>
+  </div>
+</header>
+
+<main>
+  <!-- 数据与阶数 -->
+  <div class="card panel">
+    <div class="group">
+      <label>阶数 m</label>
+      <div class="stepper">
+        <button id="orderMinus" title="降低阶数">−</button>
+        <input type="number" id="orderInput" value="3" min="3" max="10">
+        <button id="orderPlus" title="提高阶数">＋</button>
+      </div>
+    </div>
+    <div class="group">
+      <label for="dupMode">重复键</label>
+      <select id="dupMode" title="是否允许插入重复值">
+        <option value="0" selected>不允许重复</option>
+        <option value="1">允许重复</option>
+      </select>
+    </div>
+    <div class="group">
+      <label>随机生成</label>
+      <input type="number" id="randomCount" value="12" min="1" max="60">
+      <button class="btn-rand" id="btnRand">🎲 生成并播放</button>
+    </div>
+    <div class="group">
+      <label>自定义序列</label>
+      <input type="text" id="customInput" placeholder="如: 15, 3, 27 8 42">
+      <button class="btn-play" id="btnPlayBuild">▶ 播放</button>
+    </div>
+  </div>
+
+  <!-- 单步操作 -->
+  <div class="card panel">
+    <div class="group">
+      <label>操作值</label>
+      <input type="number" id="valInput" value="16">
+      <button class="btn-search" id="btnSearch">🔍 查找</button>
+      <button class="btn-insert" id="btnInsert">➕ 插入</button>
+      <button class="btn-delete" id="btnDelete">❌ 删除</button>
+    </div>
+    <div class="group">
+      <span class="kbd-hint" id="dupHint">不允许重复：插入自动跳过已存在的值</span>
+    </div>
+    <div class="group">
+      <span class="kbd-hint">快捷键：<kbd>空格</kbd> 播放/暂停 · <kbd>←</kbd><kbd>→</kbd> 步进 · <kbd>R</kbd> 复原</span>
+    </div>
+  </div>
+
+  <!-- 画布 -->
+  <div class="card canvas-card">
+    <div class="canvas-head">
+      <span class="seq-title" id="seqTitle">—</span>
+      <div class="legend">
+        <span class="chip"><i style="background:#2b6478"></i>内部节点</span>
+        <span class="chip"><i style="background:#1f8a6b"></i>叶子节点</span>
+        <span class="chip"><i style="background:var(--amber)"></i>查找路径</span>
+        <span class="chip"><i style="background:var(--emerald-hi)"></i>目标 / 完成</span>
+        <span class="chip"><i style="background:var(--rose)"></i>溢出 / 下溢</span>
+        <span class="chip"><i style="background:var(--violet)"></i>借位 / 合并</span>
+      </div>
+    </div>
+    <div id="canvasWrap"><svg id="treeCanvas"></svg></div>
+  </div>
+
+  <!-- 播放器 -->
+  <div class="card player">
+    <div class="player-row">
+      <div class="transport">
+        <button class="tbtn" id="btnReset" title="回到第 0 步">⏮ 复原</button>
+        <button class="tbtn" id="btnPrev" title="上一步">← 上一步</button>
+        <button class="tbtn main" id="btnPlay">▶ 播放</button>
+        <button class="tbtn" id="btnNext" title="下一步">下一步 →</button>
+      </div>
+      <div class="scrubber-zone">
+        <div class="scrubber" id="scrubber">
+          <div class="filmstrip" id="filmstrip"></div>
+          <div class="scrub-thumb" id="scrubThumb"></div>
+          <input type="range" id="progress" min="0" max="0" value="0" step="1" aria-label="动画步骤进度条">
+        </div>
+        <span class="step-counter">步骤 <b id="stepNow">0</b> / <span id="stepTotal">0</span></span>
+      </div>
+      <div class="speed-zone">
+        <label>速度</label>
+        <input type="range" class="speed" id="speed" min="0" max="2000" step="50" value="700">
+        <output id="speedOut">0.70s/步</output>
+      </div>
+    </div>
+    <div class="step-msg" id="stepMsg">准备就绪。</div>
+  </div>
+
+  <!-- 日志 -->
+  <div class="card log-card">
+    <div class="log-head">OPERATION LOG · 操作日志</div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script>
+'use strict';
+/* ================= 数据结构 ================= */
+let uid = 0;
+class BPlusNode {
+  constructor(isLeaf = false) {
+    this.id = ++uid;
+    this.keys = [];
+    this.children = [];
+    this.isLeaf = isLeaf;
+    this.next = null;
+    this.parent = null;
+  }
+}
+function newTree(order, allowDup = false) { return { order, allowDup, root: new BPlusNode(true) }; }
+
+function findLeaf(node, key) {
+  if (node.isLeaf) return node;
+  let i = 0;
+  while (i < node.keys.length && key >= node.keys[i]) i++;
+  return findLeaf(node.children[i], key);
+}
+function getLeaves(root) {
+  const out = [];
+  (function walk(n){ n.isLeaf ? out.push(n) : n.children.forEach(walk); })(root);
+  return out;
+}
+function treeDepth(node) {
+  if (!node || node.isLeaf) return 0;
+  return 1 + Math.max(...node.children.map(treeDepth));
+}
+function leafKeys(tree) { return getLeaves(tree.root).flatMap(n => n.keys); }
+
+/* ================= 快照与帧记录 ================= */
+function snapshot(tree) {
+  const nodes = {};
+  (function walk(n) {
+    nodes[n.id] = {
+      id: n.id, keys: [...n.keys], isLeaf: n.isLeaf,
+      children: n.children.map(c => c.id),
+      next: n.next ? n.next.id : null
+    };
+    n.children.forEach(walk);
+  })(tree.root);
+  return { rootId: tree.root.id, order: tree.order, nodes };
+}
+function makeRec(title) { return { title, frames: [], logs: [] }; }
+function record(rec, tree, opt) {
+  const { path = [], status = new Map(), link = null, tag = 'step', msg = '' } = opt || {};
+  const statusObj = {};
+  status.forEach((cls, n) => { statusObj[n.id] = cls; });
+  rec.logs.push(msg);
+  rec.frames.push({
+    snap: snapshot(tree),
+    path: path.map(n => n.id),
+    status: statusObj,
+    link: link ? { id: link.node.id, idx: link.idx } : null,
+    tag, msg, logCount: rec.logs.length
+  });
+}
+
+/* ================= 分帧：插入 / 分裂 ================= */
+function insertFramed(tree, k, rec) {
+  const path = [tree.root];
+  record(rec, tree, { path, tag: 'start', msg: `➕ 插入 <b>${k}</b>：从根节点出发` });
+  let cur = tree.root;
+  while (!cur.isLeaf) {
+    let i = 0;
+    while (i < cur.keys.length && k >= cur.keys[i]) i++;
+    const dir = i === 0 ? '最左指针' : (i === cur.keys.length ? '最右指针' : '中间指针');
+    record(rec, tree, {
+      path, status: new Map([[cur, 'highlight']]), link: { node: cur, idx: i }, tag: 'descend',
+      msg: `在节点 [${cur.keys.join(', ')}]：${k} 走 <span class="a">${dir}</span>`
+    });
+    cur = cur.children[i]; path.push(cur);
+  }
+  if (cur.keys.includes(k)) {
+    if (!tree.allowDup) {
+      record(rec, tree, { path, status: new Map([[cur, 'borrow']]), tag: 'dup',
+        msg: `⚠️ <span class="w">不允许重复</span>：值 <b>${k}</b> 已存在，跳过本次插入` });
+      record(rec, tree, { tag: 'done', msg: `插入 ${k} 结束（重复值被跳过）` });
+      return;
+    }
+    record(rec, tree, { path, status: new Map([[cur, 'borrow']]), tag: 'dup',
+      msg: `ℹ️ 值 <b>${k}</b> 已存在 —— 本树<span class="v">允许重复键</span>，继续插入` });
+  }
+  cur.keys.push(k); cur.keys.sort((a, b) => a - b);
+  const changed = reindexUp(cur);
+  if (changed.length) {
+    record(rec, tree, { status: new Map(changed.map(n => [n, 'borrow'])), tag: 'reindex',
+      msg: `新键成为叶子最小值，<span class="v">父节点索引同步更新</span>` });
+  }
+  record(rec, tree, { path, status: new Map([[cur, 'found']]), tag: 'insert',
+    msg: `到达叶子，插入完成 → [${cur.keys.join(', ')}]，检查容量…` });
+  if (cur.keys.length >= tree.order) {
+    record(rec, tree, { status: new Map([[cur, 'overflow']]), tag: 'overflow',
+      msg: `<span class="w">💥 节点溢出！</span>${cur.keys.length} 个键 ≥ m=${tree.order}，触发分裂` });
+    splitFramed(cur, tree, rec);
+  }
+  record(rec, tree, { tag: 'done', msg: `✅ 插入 <b>${k}</b> 完成，树结构稳定` });
+}
+
+function splitFramed(node, tree, rec) {
+  const midIndex = Math.floor(node.keys.length / 2);
+  const midKey = node.keys[midIndex];
+  const parent = node.parent;
+  const status = new Map();
+
+  if (!node.isLeaf) {
+    const right = new BPlusNode(false);
+    right.keys = node.keys.splice(midIndex + 1);
+    right.children = node.children.splice(midIndex + 1);
+    right.children.forEach(c => c.parent = right);
+    node.keys.pop();
+    status.set(node, 'found').set(right, 'found');
+    if (!parent) {
+      const nr = new BPlusNode(false);
+      nr.keys.push(midKey); nr.children = [node, right];
+      node.parent = nr; right.parent = nr; tree.root = nr;
+      record(rec, tree, { status, tag: 'split',
+        msg: `中间键 <b>${midKey}</b> 提升为<span class="a">新根</span>，树高 +1` });
+    } else {
+      const idx = parent.children.indexOf(node);
+      parent.keys.splice(idx, 0, midKey);
+      parent.children.splice(idx + 1, 0, right);
+      right.parent = parent;
+      status.set(parent, 'borrow');
+      record(rec, tree, { status, tag: 'split',
+        msg: `中间键 <b>${midKey}</b> 提升到父节点 [${parent.keys.join(', ')}]` });
+      if (parent.keys.length >= tree.order) {
+        record(rec, tree, { status: new Map([[parent, 'overflow']]), tag: 'overflow',
+          msg: `<span class="w">父节点也溢出了！</span>递归向上分裂` });
+        splitFramed(parent, tree, rec);
+      }
+    }
+  } else {
+    const right = new BPlusNode(true);
+    right.keys = node.keys.splice(midIndex);
+    right.next = node.next; node.next = right;
+    status.set(node, 'found').set(right, 'found');
+    const upKey = right.keys[0];
+    if (!parent) {
+      const nr = new BPlusNode(false);
+      nr.keys.push(upKey); nr.children = [node, right];
+      node.parent = nr; right.parent = nr; tree.root = nr;
+      record(rec, tree, { status, tag: 'split',
+        msg: `叶子分裂：右兄弟首键 <b>${upKey}</b> 复制为<span class="a">新根</span>，树高 +1` });
+    } else {
+      const idx = parent.children.indexOf(node);
+      parent.keys.splice(idx, 0, upKey);
+      parent.children.splice(idx + 1, 0, right);
+      right.parent = parent;
+      status.set(parent, 'borrow');
+      record(rec, tree, { status, tag: 'split',
+        msg: `叶子分裂：右兄弟首键 <b>${upKey}</b> 复制到父节点 [${parent.keys.join(', ')}]` });
+      if (parent.keys.length >= tree.order) {
+        record(rec, tree, { status: new Map([[parent, 'overflow']]), tag: 'overflow',
+          msg: `<span class="w">父节点也溢出了！</span>递归向上分裂` });
+        splitFramed(parent, tree, rec);
+      }
+    }
+  }
+}
+
+/* 叶子最小值变化后，同步路径上所有"右子树最小值"分隔键 */
+function reindexUp(cur) {
+  const changed = [];
+  let child = cur, p = cur.parent;
+  while (p) {
+    const ci = p.children.indexOf(child);
+    if (ci > 0) {
+      let m = child; while (!m.isLeaf) m = m.children[0];
+      if (p.keys[ci - 1] !== m.keys[0]) { p.keys[ci - 1] = m.keys[0]; changed.push(p); }
+    }
+    child = p; p = p.parent;
+  }
+  return changed;
+}
+
+/* 重复键可能跨越分隔键落在左侧叶子：沿叶子链向左回扫 */
+function scanLeftFramed(tree, cur, val, rec) {
+  const leaves = getLeaves(tree.root);
+  let li = leaves.indexOf(cur);
+  while (!cur.keys.includes(val) && li > 0) {
+    const prev = leaves[li - 1];
+    if (prev.keys.length === 0 || prev.keys[prev.keys.length - 1] < val) break;
+    li--; cur = prev;
+    record(rec, tree, { status: new Map([[cur, 'highlight']]), tag: 'scan',
+      msg: `重复键可能分布在左侧：沿<span class="a">叶子链</span>回扫 → [${cur.keys.join(', ') || '∅'}]` });
+  }
+  return cur;
+}
+
+/* ================= 分帧：查找 ================= */
+function searchFramed(tree, val, rec) {
+  const path = [tree.root];
+  record(rec, tree, { path, tag: 'start', msg: `🔍 开始查找 <b>${val}</b>` });
+  let cur = tree.root;
+  while (!cur.isLeaf) {
+    let i = 0;
+    while (i < cur.keys.length && val >= cur.keys[i]) i++;
+    const dir = i === 0 ? '最左指针' : (i === cur.keys.length ? '最右指针' : '中间指针');
+    record(rec, tree, {
+      path, status: new Map([[cur, 'highlight']]), link: { node: cur, idx: i }, tag: 'descend',
+      msg: `在节点 [${cur.keys.join(', ')}]：走 <span class="a">${dir}</span>`
+    });
+    cur = cur.children[i]; path.push(cur);
+  }
+  cur = scanLeftFramed(tree, cur, val, rec);
+  if (cur.keys.includes(val)) {
+    const total = getLeaves(tree.root).reduce((s, l) => s + l.keys.filter(x => x === val).length, 0);
+    record(rec, tree, { path, status: new Map([[cur, 'found']]), tag: 'found',
+      msg: tree.allowDup
+        ? `✅ <b>查找成功！</b>在叶子 [${cur.keys.join(', ')}] 中找到 ${val}（全树共 <b>${total}</b> 处）`
+        : `✅ <b>查找成功！</b>在叶子 [${cur.keys.join(', ')}] 中找到 ${val}` });
+  } else {
+    record(rec, tree, { path, status: new Map([[cur, 'overflow']]), tag: 'miss',
+      msg: `❌ <b>查找失败！</b>叶子 [${cur.keys.join(', ') || '∅'}] 中不存在 ${val}` });
+  }
+}
+
+/* ================= 分帧：删除 / 借位 / 合并 ================= */
+function deleteFramed(tree, val, rec) {
+  const path = [tree.root];
+  record(rec, tree, { path, tag: 'start', msg: `❌ 开始删除 <b>${val}</b>` });
+  let cur = tree.root;
+  while (!cur.isLeaf) {
+    let i = 0;
+    while (i < cur.keys.length && val >= cur.keys[i]) i++;
+    record(rec, tree, {
+      path, status: new Map([[cur, 'highlight']]), link: { node: cur, idx: i }, tag: 'descend',
+      msg: `定位叶子：在 [${cur.keys.join(', ')}] 走第 ${i + 1} 个指针`
+    });
+    cur = cur.children[i]; path.push(cur);
+  }
+  cur = scanLeftFramed(tree, cur, val, rec);
+  const idx = cur.keys.indexOf(val);
+  if (idx === -1) {
+    record(rec, tree, { path, status: new Map([[cur, 'overflow']]), tag: 'miss',
+      msg: `❌ <b>删除失败！</b>树中不存在 ${val}` });
+    return;
+  }
+  cur.keys.splice(idx, 1);
+  const remain = getLeaves(tree.root).reduce((s, l) => s + l.keys.filter(x => x === val).length, 0);
+  record(rec, tree, { path, status: new Map([[cur, 'found']]), tag: 'delete',
+    msg: tree.allowDup && remain > 0
+      ? `已删除一个 ${val} → [${cur.keys.join(', ') || '∅'}]，树中仍剩 <b>${remain}</b> 个`
+      : `已从叶子删除 ${val} → [${cur.keys.join(', ') || '∅'}]` });
+  if (cur.keys.length > 0) {
+    const changed = reindexUp(cur);
+    if (changed.length) {
+      record(rec, tree, { status: new Map(changed.map(n => [n, 'borrow'])), tag: 'reindex',
+        msg: `叶子最小值变化，<span class="v">父节点索引同步更新</span>，保证查找路径正确` });
+    }
+  }
+  if (cur.keys.length === 0 && cur !== tree.root) {
+    record(rec, tree, { status: new Map([[cur, 'overflow']]), tag: 'underflow',
+      msg: `<span class="w">⚠️ 节点下溢（空了）！</span>触发平衡操作` });
+    underflowFramed(cur, tree, rec);
+  }
+  record(rec, tree, { tag: 'done', msg: `✅ 删除 <b>${val}</b> 完成，树依然平衡` });
+}
+
+function underflowFramed(node, tree, rec) {
+  const parent = node.parent;
+  if (!parent) {
+    if (node.keys.length === 0 && !node.isLeaf) {
+      tree.root = node.children[0]; tree.root.parent = null;
+      record(rec, tree, { tag: 'shrink', msg: `根节点为空，<span class="a">树高降低一层</span>` });
+    }
+    return;
+  }
+  const idx = parent.children.indexOf(node);
+  const L = idx > 0 ? parent.children[idx - 1] : null;
+  const R = idx < parent.children.length - 1 ? parent.children[idx + 1] : null;
+
+  if (L && L.keys.length > 1) {
+    record(rec, tree, { status: new Map([[node, 'overflow'], [L, 'borrow'], [parent, 'highlight']]),
+      tag: 'borrow', msg: `<span class="v">向左兄弟 [${L.keys.join(', ')}] 借位…</span>` });
+    if (node.isLeaf) {
+      node.keys.unshift(L.keys.pop());
+      parent.keys[idx - 1] = node.keys[0];
+    } else {
+      node.keys.unshift(parent.keys[idx - 1]);
+      parent.keys[idx - 1] = L.keys.pop();
+      node.children.unshift(L.children.pop());
+      node.children[0].parent = node;
+    }
+    const changed = reindexUp(node);
+    const st = new Map([[node, 'found'], [L, 'found'], [parent, 'borrow']]);
+    changed.forEach(n => st.set(n, 'borrow'));
+    record(rec, tree, { status: st, tag: 'borrow',
+      msg: `借位完成，父节点索引更新为 <b>${parent.keys[idx - 1]}</b>` });
+  } else if (R && R.keys.length > 1) {
+    record(rec, tree, { status: new Map([[node, 'overflow'], [R, 'borrow'], [parent, 'highlight']]),
+      tag: 'borrow', msg: `<span class="v">向右兄弟 [${R.keys.join(', ')}] 借位…</span>` });
+    if (node.isLeaf) {
+      node.keys.push(R.keys.shift());
+      parent.keys[idx] = R.keys[0];
+    } else {
+      node.keys.push(parent.keys[idx]);
+      parent.keys[idx] = R.keys.shift();
+      node.children.push(R.children.shift());
+      node.children[node.children.length - 1].parent = node;
+    }
+    const changed = [...reindexUp(node), ...reindexUp(R)];
+    const st = new Map([[node, 'found'], [R, 'found'], [parent, 'borrow']]);
+    changed.forEach(n => st.set(n, 'borrow'));
+    record(rec, tree, { status: st, tag: 'borrow',
+      msg: `借位完成，父节点索引更新为 <b>${parent.keys[idx]}</b>` });
+  } else {
+    const sib = L || R;
+    record(rec, tree, { status: new Map([[node, 'overflow'], [sib, 'borrow']]),
+      tag: 'merge', msg: `<span class="w">兄弟节点也不富裕</span>，执行<span class="v">合并 (Merge)</span>` });
+    if (L) {
+      if (!node.isLeaf) L.keys.push(parent.keys[idx - 1]);
+      L.keys = L.keys.concat(node.keys);
+      if (!node.isLeaf) {
+        L.children = L.children.concat(node.children);
+        L.children.forEach(c => c.parent = L);
+      } else { L.next = node.next; }
+      parent.children.splice(idx, 1);
+      parent.keys.splice(idx - 1, 1);
+      const chL = reindexUp(L);
+      const stL = new Map([[L, 'found'], [parent, 'borrow']]);
+      chL.forEach(n => stL.set(n, 'borrow'));
+      record(rec, tree, { status: stL, tag: 'merge',
+        msg: `合并到左兄弟 → [${L.keys.join(', ')}]，父节点移除分隔键` });
+    } else {
+      if (!node.isLeaf) node.keys.push(parent.keys[idx]);
+      node.keys = node.keys.concat(R.keys);
+      if (!node.isLeaf) {
+        node.children = node.children.concat(R.children);
+        node.children.forEach(c => c.parent = node);
+      } else { node.next = R.next; }
+      parent.children.splice(idx + 1, 1);
+      parent.keys.splice(idx, 1);
+      const chR = reindexUp(node);
+      const stR = new Map([[node, 'found'], [parent, 'borrow']]);
+      chR.forEach(n => stR.set(n, 'borrow'));
+      record(rec, tree, { status: stR, tag: 'merge',
+        msg: `合并右兄弟 → [${node.keys.join(', ')}]，父节点移除分隔键` });
+    }
+    if (parent.keys.length === 0 && parent !== tree.root) {
+      record(rec, tree, { status: new Map([[parent, 'overflow']]), tag: 'underflow',
+        msg: `<span class="w">父节点也下溢了</span>，递归处理…` });
+      underflowFramed(parent, tree, rec);
+    } else if (parent === tree.root && parent.keys.length === 0) {
+      tree.root = parent.children[0]; tree.root.parent = null;
+      record(rec, tree, { tag: 'shrink', msg: `根节点空了，<span class="a">树高降低一层</span>` });
+    }
+  }
+}
+
+/* ================= 渲染 ================= */
+const svg = document.getElementById('treeCanvas');
+const NS = 'http://www.w3.org/2000/svg';
+const NODE_W = 44, NODE_H = 34, LEVEL_H = 86;
+let lastShownIds = new Set();
+
+function el(name, attrs) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function nodeWidth(n) { return Math.max(NODE_W * n.keys.length, 52); }
+
+function renderFrame(frame) {
+  const snap = frame.snap;
+  const objs = {};
+  for (const id in snap.nodes) objs[id] = { ...snap.nodes[id], children: [], nextObj: null };
+  for (const id in objs) {
+    objs[id].children = objs[id].children.length ? objs[id].children : snap.nodes[id].children.map(c => objs[c]);
+  }
+  for (const id in objs) objs[id].nextObj = snap.nodes[id].next ? objs[snap.nodes[id].next] : null;
+  const root = objs[snap.rootId];
+
+  (function levels(n, lv){ n.level = lv; n.children.forEach(c => levels(c, lv + 1)); })(root, 0);
+  (function widths(n){
+    if (n.isLeaf) { n.vw = Math.max(nodeWidth(n), 60); return n.vw; }
+    let w = 0; n.children.forEach(c => { w += widths(c) + 22; });
+    n.vw = Math.max(w - 22, nodeWidth(n)); return n.vw;
+  })(root);
+
+  const positions = new Map();
+  const totalW = root.vw + 90;
+  (function place(n, lb, rb){
+    const cx = (lb + rb) / 2, y = n.level * LEVEL_H + 44;
+    positions.set(n.id, { x: cx, y });
+    if (!n.isLeaf) {
+      const tcw = n.children.reduce((s, c) => s + c.vw, 0) + (n.children.length - 1) * 22;
+      let sx = cx - tcw / 2;
+      n.children.forEach(c => { place(c, sx, sx + c.vw); sx += c.vw + 22; });
+    }
+  })(root, 0, totalW);
+
+  const depth = treeDepth(root);
+  svg.setAttribute('width', totalW);
+  svg.setAttribute('height', (depth + 1) * LEVEL_H + 56);
+  svg.innerHTML = '';
+
+  const defs = el('defs', {});
+  const marker = el('marker', { id: 'leafArrow', viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto' });
+  marker.appendChild(el('path', { d: 'M0,0 L8,4 L0,8 Z', fill: '#2dd4bf', opacity: .8 }));
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  const shownIds = new Set();
+  // 父子连线
+  for (const [id, pos] of positions) {
+    const n = objs[id];
+    if (n.isLeaf) continue;
+    const w = nodeWidth(n);
+    n.children.forEach((child, ci) => {
+      const cp = positions.get(child.id);
+      let sx;
+      if (n.keys.length === 0) sx = pos.x;
+      else {
+        sx = pos.x - w / 2 + (w / n.keys.length) * ci;
+        if (ci === 0) sx += 10;
+        if (ci === n.keys.length) sx -= 10;
+      }
+      const line = el('path', { d: `M ${sx} ${pos.y + NODE_H / 2} L ${cp.x} ${cp.y - NODE_H / 2}`, class: 'link' });
+      if (frame.link && frame.link.id === n.id && frame.link.idx === ci) line.classList.add('highlight-path');
+      else {
+        const pi = frame.path.indexOf(n.id), cIdx = frame.path.indexOf(child.id);
+        if (pi !== -1 && cIdx === pi + 1) line.classList.add('highlight');
+      }
+      svg.appendChild(line);
+    });
+  }
+  // 叶子链表
+  const leaves = getLeaves(root);
+  for (let i = 0; i < leaves.length - 1; i++) {
+    const p1 = positions.get(leaves[i].id), p2 = positions.get(leaves[i + 1].id);
+    svg.appendChild(el('path', {
+      d: `M ${p1.x + nodeWidth(leaves[i]) / 2 + 2} ${p1.y} L ${p2.x - nodeWidth(leaves[i + 1]) / 2 - 3} ${p2.y}`,
+      class: 'leaf-link', 'marker-end': 'url(#leafArrow)'
+    }));
+  }
+  // 节点
+  for (const [id, pos] of positions) {
+    const n = objs[id];
+    shownIds.add(id);
+    const g = el('g', { class: `node ${n.isLeaf ? 'leaf' : 'internal'}` });
+    if (frame.status[id]) g.classList.add(frame.status[id]);
+    else if (frame.path.includes(id)) g.classList.add('highlight');
+    if (!lastShownIds.has(id)) g.classList.add('enter');
+
+    const w = nodeWidth(n);
+    g.appendChild(el('rect', { x: pos.x - w / 2, y: pos.y - NODE_H / 2, width: w, height: NODE_H, rx: 7 }));
+    if (n.keys.length === 0) {
+      const t = el('text', { x: pos.x, y: pos.y + 1, class: 'empty-mark' });
+      t.textContent = '∅'; g.appendChild(t);
+    } else {
+      const cw = w / n.keys.length;
+      n.keys.forEach((key, i) => {
+        if (i > 0) g.appendChild(el('line', { x1: pos.x - w / 2 + cw * i, y1: pos.y - NODE_H / 2 + 5, x2: pos.x - w / 2 + cw * i, y2: pos.y + NODE_H / 2 - 5, class: 'sep' }));
+        const t = el('text', { x: pos.x - w / 2 + cw * (i + .5), y: pos.y + 1 });
+        t.textContent = key; g.appendChild(t);
+      });
+    }
+    svg.appendChild(g);
+  }
+  lastShownIds = shownIds;
+
+  // 统计
+  document.getElementById('stOrder').textContent = snap.order;
+  document.getElementById('stKeys').textContent = leaves.reduce((s, l) => s + l.keys.length, 0);
+  document.getElementById('stDepth').textContent = depth + 1;
+  document.getElementById('stNodes').textContent = Object.keys(snap.nodes).length;
+}
+
+/* ================= 播放器 ================= */
+let tree = null;
+let seq = { title: '—', frames: [], logs: [] };
+let idx = 0, playing = false, timer = null, speed = 700;
+
+const $ = id => document.getElementById(id);
+const progress = $('progress'), filmstrip = $('filmstrip'), scrubThumb = $('scrubThumb');
+const btnPlay = $('btnPlay'), btnPrev = $('btnPrev'), btnNext = $('btnNext'), btnReset = $('btnReset');
+const opBtns = ['btnRand', 'btnPlayBuild', 'btnSearch', 'btnInsert', 'btnDelete'].map($);
+const orderInput = $('orderInput');
+
+const TAG_COLOR = {
+  start: '#3f6f5f', descend: '#22d3ee', insert: '#34d399', dup: '#a78bfa',
+  overflow: '#f43f5e', split: '#f59e0b', underflow: '#f43f5e', borrow: '#a78bfa',
+  merge: '#c084fc', delete: '#fb7185', found: '#34d399', miss: '#f43f5e',
+  shrink: '#f59e0b', reindex: '#2dd4bf', scan: '#2dd4bf', done: '#2f5a4c', step: '#3f6f5f'
+};
+
+function setOpsDisabled(d) {
+  opBtns.forEach(b => b.disabled = d);
+  orderInput.disabled = d;
+  $('orderMinus').disabled = d; $('orderPlus').disabled = d;
+  $('dupMode').disabled = d;
+}
+function buildFilmstrip() {
+  filmstrip.innerHTML = '';
+  seq.frames.forEach(f => {
+    const s = document.createElement('span');
+    s.style.background = TAG_COLOR[f.tag] || '#3f6f5f';
+    filmstrip.appendChild(s);
+  });
+}
+function goto(i) {
+  idx = Math.max(0, Math.min(seq.frames.length - 1, i));
+  const f = seq.frames[idx];
+  if (!f) return;
+  renderFrame(f);
+  progress.value = idx;
+  const p = seq.frames.length > 1 ? idx / (seq.frames.length - 1) : 0;
+  scrubThumb.style.setProperty('--p', p);
+  [...filmstrip.children].forEach((s, k) => s.classList.toggle('on', k <= idx));
+  $('stepNow').textContent = idx;
+  $('stepTotal').textContent = seq.frames.length - 1;
+  $('stepMsg').innerHTML = f.msg || '—';
+  const logBox = $('log');
+  logBox.innerHTML = seq.logs.slice(0, f.logCount).map(l => `<div class="ln">${l}</div>`).join('');
+  logBox.scrollTop = logBox.scrollHeight;
+  btnPrev.disabled = idx === 0;
+  btnNext.disabled = idx >= seq.frames.length - 1;
+  btnPlay.innerHTML = playing ? '⏸ 暂停' : (idx >= seq.frames.length - 1 && seq.frames.length > 1 ? '↻ 重播' : '▶ 播放');
+}
+function pause() {
+  playing = false; clearTimeout(timer); timer = null;
+  setOpsDisabled(false);
+  btnPlay.innerHTML = idx >= seq.frames.length - 1 && seq.frames.length > 1 ? '↻ 重播' : '▶ 播放';
+}
+function schedule() {
+  clearTimeout(timer);
+  if (!playing) return;
+  if (speed <= 0) { goto(seq.frames.length - 1); pause(); return; }
+  timer = setTimeout(() => {
+    if (idx < seq.frames.length - 1) { goto(idx + 1); schedule(); }
+    else pause();
+  }, speed);
+}
+function play() {
+  if (seq.frames.length < 2) return;
+  if (idx >= seq.frames.length - 1) goto(0);
+  playing = true; setOpsDisabled(true);
+  btnPlay.innerHTML = '⏸ 暂停';
+  schedule();
+}
+function loadSequence(rec, { autoplay = false, atEnd = false } = {}) {
+  pause();
+  seq = rec;
+  lastShownIds = new Set();
+  progress.max = Math.max(0, rec.frames.length - 1);
+  $('seqTitle').textContent = rec.title;
+  buildFilmstrip();
+  goto(atEnd ? rec.frames.length - 1 : 0);
+  if (autoplay) play();
+}
+
+/* ================= 操作入口 ================= */
+function currentOrder() {
+  let m = parseInt(orderInput.value);
+  if (isNaN(m)) m = 3;
+  m = Math.max(3, Math.min(10, m));
+  orderInput.value = m;
+  return m;
+}
+function getRandomInts(count, max = 99) {
+  const set = new Set();
+  while (set.size < count) set.add(Math.floor(Math.random() * max) + 1);
+  return [...set];
+}
+function startBuild(keys, opts) {
+  const m = currentOrder();
+  const allow = $('dupMode').value === '1';
+  tree = newTree(m, allow);
+  const rec = makeRec(`构建 ${keys.length} 个键 · m=${m} · ${allow ? '允许重复' : '不允许重复'}`);
+  record(rec, tree, { tag: 'start', msg: `🌱 空树 · m=${m}（每节点最多 ${m - 1} 个键）· 重复键${allow ? '允许' : '禁止'}，依次插入 ${keys.length} 个键` });
+  keys.forEach(k => insertFramed(tree, k, rec));
+  record(rec, tree, { tag: 'done', msg: `🎉 构建完成：${leafKeys(tree).length} 个键，树高 ${treeDepth(tree.root) + 1}，叶子链已连通` });
+  loadSequence(rec, opts);
+}
+function buildRandom() {
+  let count = parseInt($('randomCount').value);
+  if (!count || count < 1) { alert('请输入大于 0 的个数'); return; }
+  count = Math.min(60, count); $('randomCount').value = count;
+  const keys = getRandomInts(count);
+  $('customInput').value = keys.join(', ');
+  startBuild(keys, { autoplay: true });
+}
+function buildCustom() {
+  const keys = $('customInput').value.split(/[\s,，]+/).filter(s => s.trim() !== '').map(Number).filter(Number.isInteger);
+  if (keys.length === 0) { alert('请输入有效的整数序列'); return; }
+  startBuild(keys, { autoplay: true });
+}
+function rebuildCurrent() {
+  let keys = tree ? leafKeys(tree) : getRandomInts(12);
+  if ($('dupMode').value !== '1') keys = [...new Set(keys)];
+  $('customInput').value = keys.join(', ');
+  startBuild(keys, { atEnd: true });
+}
+function syncDupUI() {
+  const allow = $('dupMode').value === '1';
+  const st = $('stDup');
+  st.textContent = allow ? '允' : '禁';
+  st.style.color = allow ? 'var(--violet)' : 'var(--emerald-hi)';
+  $('dupHint').textContent = allow
+    ? '支持重复键：插入不拒绝重复值 · 删除每次移除一个 · 查找显示全部出现次数'
+    : '不允许重复：插入自动跳过已存在的值';
+}
+function opVal() {
+  const v = parseInt($('valInput').value);
+  return isNaN(v) ? null : v;
+}
+function doSearch() {
+  const v = opVal(); if (v === null || !tree) return;
+  const rec = makeRec(`查找 ${v} · m=${tree.order}`);
+  searchFramed(tree, v, rec);
+  loadSequence(rec, { autoplay: true });
+}
+function doInsert() {
+  const v = opVal(); if (v === null || !tree) return;
+  const rec = makeRec(`插入 ${v} · m=${tree.order}`);
+  insertFramed(tree, v, rec);
+  loadSequence(rec, { autoplay: true });
+}
+function doDelete() {
+  const v = opVal(); if (v === null || !tree) return;
+  const rec = makeRec(`删除 ${v} · m=${tree.order}`);
+  deleteFramed(tree, v, rec);
+  loadSequence(rec, { autoplay: true });
+}
+
+/* ================= 事件绑定 ================= */
+$('btnRand').addEventListener('click', buildRandom);
+$('btnPlayBuild').addEventListener('click', buildCustom);
+$('btnSearch').addEventListener('click', doSearch);
+$('btnInsert').addEventListener('click', doInsert);
+$('btnDelete').addEventListener('click', doDelete);
+btnPlay.addEventListener('click', () => playing ? pause() : play());
+btnPrev.addEventListener('click', () => { pause(); goto(idx - 1); });
+btnNext.addEventListener('click', () => { pause(); goto(idx + 1); });
+btnReset.addEventListener('click', () => { pause(); goto(0); });
+progress.addEventListener('input', () => { pause(); goto(parseInt(progress.value)); });
+$('speed').addEventListener('input', e => {
+  speed = parseInt(e.target.value);
+  e.target.style.setProperty('--sp', speed / 2000);
+  $('speedOut').textContent = speed === 0 ? '瞬时' : (speed / 1000).toFixed(2) + 's/步';
+  if (playing) schedule();
+});
+orderInput.addEventListener('change', rebuildCurrent);
+$('orderMinus').addEventListener('click', () => { orderInput.value = Math.max(3, currentOrder() - 1); rebuildCurrent(); });
+$('orderPlus').addEventListener('click', () => { orderInput.value = Math.min(10, currentOrder() + 1); rebuildCurrent(); });
+$('dupMode').addEventListener('change', () => { syncDupUI(); rebuildCurrent(); });
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
+  else if (e.key === 'ArrowLeft') { pause(); goto(idx - 1); }
+  else if (e.key === 'ArrowRight') { pause(); goto(idx + 1); }
+  else if (e.key === 'r' || e.key === 'R') { pause(); goto(0); }
+});
+
+/* ================= 启动 ================= */
+$('speed').style.setProperty('--sp', 700 / 2000);
+(function init() {
+  syncDupUI();
+  const keys = getRandomInts(12);
+  $('customInput').value = keys.join(', ');
+  startBuild(keys, { atEnd: true });
+})();
+</script>
+</body>
+</html>
